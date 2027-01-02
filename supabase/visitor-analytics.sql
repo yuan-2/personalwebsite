@@ -15,9 +15,16 @@ create table if not exists public.visitor_analytics (
     check (max_scroll_percent between 0 and 100)
 );
 
+create table if not exists public.visitor_analytics_archive
+  (like public.visitor_analytics including all);
+
 alter table public.visitor_analytics enable row level security;
 revoke all on public.visitor_analytics from public, anon, authenticated;
 grant all on public.visitor_analytics to service_role;
+
+alter table public.visitor_analytics_archive enable row level security;
+revoke all on public.visitor_analytics_archive from public, anon, authenticated;
+grant all on public.visitor_analytics_archive to service_role;
 
 create or replace function public.stamp_visitor_analytics()
 returns trigger
@@ -61,8 +68,26 @@ begin
   perform cron.schedule(
     'visitor-analytics-retention',
     '25 16 * * *',
-    $job$delete from public.visitor_analytics
-      where accessed_at_utc < now() - interval '90 days'$job$
+    $job$
+      with moved as (
+        delete from public.visitor_analytics
+        where accessed_at_utc < now() - interval '90 days'
+        returning *
+      )
+      insert into public.visitor_analytics_archive
+      select * from moved
+      on conflict (session_id) do update set
+        ip_prefix = excluded.ip_prefix,
+        accessed_at_utc = excluded.accessed_at_utc,
+        accessed_at_sgt = excluded.accessed_at_sgt,
+        last_seen_at_utc = excluded.last_seen_at_utc,
+        duration_seconds = excluded.duration_seconds,
+        max_scroll_percent = excluded.max_scroll_percent,
+        resume_downloaded = excluded.resume_downloaded;
+
+      delete from public.visitor_analytics_archive
+      where accessed_at_utc < now() - interval '1 year'
+    $job$
   );
 end;
 $$;
