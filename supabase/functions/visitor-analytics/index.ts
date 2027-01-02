@@ -1,4 +1,4 @@
-const configuredOrigins = (Deno.env.get("ANALYTICS_ALLOWED_ORIGINS") ?? "")
+const configuredOrigins = (Deno.env.get("personalwebsite_analytics_allowed_origins") ?? "")
   .split(",")
   .map((origin) => origin.trim())
   .filter(Boolean);
